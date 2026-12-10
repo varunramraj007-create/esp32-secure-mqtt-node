@@ -6,6 +6,7 @@
 ![MQTT](https://img.shields.io/badge/MQTT%203.1.1-over%20TLS-660066)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-auto%20discovery-41BDF5)
 ![Tests](https://img.shields.io/badge/host%20tests-468%20checks-brightgreen)
+[![CI](https://github.com/varunramraj007-create/esp32-secure-mqtt-node/actions/workflows/ci.yml/badge.svg)](https://github.com/varunramraj007-create/esp32-secure-mqtt-node/actions/workflows/ci.yml)
 
 **sub3: level 3 of an ESP-IDF learning series.** You need an ESP32 DevKit, a USB
 cable, and **a second computer running Ubuntu** (an old laptop is perfect) on the
