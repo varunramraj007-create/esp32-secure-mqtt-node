@@ -1,0 +1,18 @@
+# sub3 defaults. Delete "sdkconfig" and rebuild after changing this file.
+
+# ESP32 DevKit V1 boards have 4 MB of flash. TLS + MQTT + Wi-Fi + web server
+# need more than the default 1 MB app partition.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# Check the broker certificate's "valid from / valid until" dates. This is why
+# the node sets its clock (SNTP) before it connects to the broker.
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+
+# Browsers send long headers; the default 512 bytes is too small
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# Only MQTT over TLS is used: leave out the WebSocket transports
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
+CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=n

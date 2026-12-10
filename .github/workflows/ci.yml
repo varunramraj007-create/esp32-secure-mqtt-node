@@ -1,0 +1,37 @@
+# On every push / pull request: run the host unit tests, check the Linux
+# scripts and build the firmware with ESP-IDF v5.4.4. No secrets are used.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    name: node_core unit tests + script checks (no hardware)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -C tests
+      - name: Shell syntax
+        run: bash -n linux/setup_broker.sh && bash -n linux/espctl
+
+  firmware:
+    name: ESP-IDF build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.4
+          target: esp32
+          path: .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: |
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/mqtt_node.bin
+            build/flash_args

@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# espctl - control sub3 MQTT nodes from the Linux command line.
+#
+#   espctl list                        nodes and whether they are online
+#   espctl watch                       print everything the nodes publish (Ctrl+C stops)
+#   espctl status                      a node's current LED state
+#   espctl led on|off|toggle
+#   espctl brightness 0-255
+#   espctl effect solid|blink|breathe
+#   espctl identify                    blink fast for 5 s ("which board is it?")
+#   espctl restart
+#
+#   -d espnode-a1b2c3                  pick a node (needed when several are online;
+#                                      or export ESPCTL_DEVICE=espnode-a1b2c3)
+#
+# Login and certificate come from ~/.config/espctl (written by setup_broker.sh).
+set -euo pipefail
+
+ROOT=espnode
+CONF_DIR="${ESPCTL_CONFIG:-$HOME/.config/espctl}"
+DEVICE="${ESPCTL_DEVICE:-}"     # set it to skip the 2 s "who is online?" lookup
+
+die() { echo "espctl: $*" >&2; exit 1; }
+
+usage() {
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+# mosquitto clients read their options from $XDG_CONFIG_HOME/mosquitto_pub|sub
+pub() { XDG_CONFIG_HOME="$CONF_DIR" mosquitto_pub -q 1 "$@"; }
+sub() { XDG_CONFIG_HOME="$CONF_DIR" mosquitto_sub "$@"; }
+
+check_setup() {
+    command -v mosquitto_pub >/dev/null || die "install mosquitto-clients first"
+    [[ -r "$CONF_DIR/mosquitto_pub" && -r "$CONF_DIR/mosquitto_sub" ]] \
+        || die "no login in $CONF_DIR - run: sudo ./setup_broker.sh"
+}
+
+# Retained messages on a topic. mosquitto_sub exits 27 when -W runs out,
+# which is the normal end here; anything else (login refused, broker down)
+# is a real error and is shown.
+retained() {
+    local out rc=0
+    out="$(sub -v -t "$1" --retained-only -W 2 2>&1)" || rc=$?
+    [[ $rc -eq 0 || $rc -eq 27 ]] || die "broker: ${out:-mosquitto_sub failed ($rc)}"
+    printf '%s' "$out"
+}
+
+# "espnode/<id>/status online" lines
+node_statuses() {
+    retained "$ROOT/+/status"
+}
+
+pick_device() {
+    if [[ -n "$DEVICE" ]]; then
+        [[ "$DEVICE" =~ ^espnode-[0-9a-f]{6}$ ]] || die "device id looks like espnode-a1b2c3"
+        return
+    fi
+    local online
+    online="$(node_statuses | awk '$2 == "online" { split($1, p, "/"); print p[2] }')"
+    case "$(printf '%s' "$online" | grep -c . || true)" in
+        0) die "no node is online (espctl list)" ;;
+        1) DEVICE="$online" ;;
+        *) die "several nodes online, pick one with -d:"$'\n'"$online" ;;
+    esac
+}
+
+cmd_list() {
+    local lines
+    lines="$(node_statuses)"
+    [[ -n "$lines" ]] || { echo "no nodes have connected yet"; return; }
+    printf '%s\n' "$lines" | awk '{ split($1, p, "/"); printf "%-16s %s\n", p[2], $2 }'
+}
+
+cmd_watch() {
+    local id="${DEVICE:-+}"
+    echo "watching $ROOT/$id/# (Ctrl+C to stop)"
+    sub -v -t "$ROOT/$id/#"
+}
+
+cmd_status() {
+    pick_device
+    echo "$DEVICE:"
+    retained "$ROOT/$DEVICE/#" | sed "s|^$ROOT/$DEVICE/|  |"
+    echo
+    echo "  (telemetry arrives every 30 s: espctl watch)"
+}
+
+send() {   # send <topic suffix> <payload>
+    pick_device
+    pub -t "$ROOT/$DEVICE/$1" -m "$2"
+    echo "$DEVICE <- $1: $2"
+}
+
+cmd_led() {
+    case "${1:-}" in
+        on)     send led/set ON ;;
+        off)    send led/set OFF ;;
+        toggle) send led/set TOGGLE ;;
+        *)      die "usage: espctl led on|off|toggle" ;;
+    esac
+}
+
+cmd_brightness() {
+    local v="${1:-}"
+    [[ "$v" =~ ^[0-9]{1,3}$ && "$v" -le 255 ]] || die "usage: espctl brightness 0-255"
+    send led/brightness/set "$((10#$v))"
+}
+
+cmd_effect() {
+    case "${1:-}" in
+        solid|blink|breathe) send led/effect/set "$1" ;;
+        *) die "usage: espctl effect solid|blink|breathe" ;;
+    esac
+}
+
+main() {
+    while [[ $# -gt 0 && "$1" == -* ]]; do
+        case "$1" in
+            -d)        [[ $# -ge 2 ]] || die "-d needs a device id"; DEVICE="$2"; shift 2 ;;
+            -h|--help) usage 0 ;;
+            *)         die "unknown option $1" ;;
+        esac
+    done
+    [[ $# -gt 0 ]] || usage 1
+    check_setup
+    local cmd="$1"
+    shift
+    case "$cmd" in
+        list)       cmd_list ;;
+        watch)      cmd_watch ;;
+        status)     cmd_status ;;
+        led)        cmd_led "$@" ;;
+        brightness) cmd_brightness "$@" ;;
+        effect)     cmd_effect "$@" ;;
+        identify)   send system/set identify ;;
+        restart)    send system/set restart ;;
+        help)       usage 0 ;;
+        *)          die "unknown command '$cmd' (espctl help)" ;;
+    esac
+}
+
+main "$@"
